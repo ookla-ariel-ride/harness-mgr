@@ -81,6 +81,10 @@ The same events also run `npm run test:e2e:lifecycle` (`scripts/e2e-lifecycle-sm
 
 `npm run test:e2e:lifecycle -- --live-network --sandbox` installs the real upstream packages instead (npm registry and GitHub), still inside the sandbox. Without `--sandbox` or `--live-mutate`, `--live-network` exits `2`. Use it on a test host before a release.
 
+Every pull request also runs `npm run test:hostile` on Linux, macOS, and Windows, plus a Windows long-path leg (`npm run test:hostile -- --long-path`). It runs the full unit suite, the CLI matrix, and the MCP E2E with a `HOME` that has spaces, non-ASCII characters, and shell metacharacters, `LANG=tr_TR.UTF-8`, and `TZ=Pacific/Chatham`. The long-path leg turns on `LongPathsEnabled` and puts `APPDATA` and `LOCALAPPDATA` past the 260-character `MAX_PATH` limit. The home and `TEMP` stay short, as on a real Windows profile.
+
+The release pipeline runs `npm run test:prepublish` on all three OSes before publish. It packs the release candidate and checks each way users install it, in a hostile home: `npm install` of the tarball, `install.sh --git` (POSIX), `install.ps1 -Git` (Windows), the Homebrew formula (`brew install`, `test`, `audit`, when `brew` is present), and the Windows `hm.exe` launcher. The installers clone this checkout through a git `insteadOf` rewrite, so the check needs no network and no published tag. The npm wrapper, the `install.sh` wrapper, and `hm.exe` must forward metacharacter arguments such as `$(echo pwned)` and `&echo pwned` unchanged. The `install.ps1` check runs the installed `bin/hm.js`; it does not run the `hm.cmd` shim. Run one check with `npm run test:prepublish -- --check npm-pack`.
+
 ## Chaos lifecycle QA
 
 `npm run test:chaos:lifecycle` (`scripts/chaos-lifecycle-qa.mjs`) runs a seeded random walk of `hm install`, `hm mcp sync`, verify, fault injection, `hm doctor`, `hm doctor --fix`, `hm update`, `hm skills sync`, `hm uninstall`, `hm backup create`, and `hm backup restore` in a throwaway sandbox. It never changes the host and never uses the network.
@@ -186,7 +190,7 @@ The `Protect main` ruleset requires a pull request, routes merges through GitHub
 | `CI Gate` | `ci.yml` (`pull_request` and `merge_group`) |
 | `Dependency Review & Zero-Dep Guard` | `dependency-review.yml` (`pull_request` and `merge_group`) |
 
-Matrix jobs are not required individually. Their check names change whenever the matrix changes, and some do not run on pull requests. `CI Gate` always runs, needs `static-analysis`, `test`, `test-windows`, `test-node20-compat`, `test-node-lts`, and `full-e2e`, and fails unless each succeeded. The only skips it accepts are `test-node20-compat`, `test-node-lts`, and `full-e2e` on a pull request or merge group. Add any new `ci.yml` job to the gate's `needs` list and result checks, except the publishing jobs `coverage-report` and `coverage-upload`.
+Matrix jobs are not required individually. Their check names change whenever the matrix changes, and some do not run on pull requests. `CI Gate` always runs, needs `static-analysis`, `test`, `test-windows`, `test-node20-compat`, `test-node-lts`, `hostile-env`, and `full-e2e`, and fails unless each succeeded. The only skips it accepts are `test-node20-compat`, `test-node-lts`, and `full-e2e` on a pull request or merge group. Add any new `ci.yml` job to the gate's `needs` list and result checks, except the publishing jobs `coverage-report` and `coverage-upload`.
 
 Known gap: `refresh-registry.yml` still expects the six per-matrix check names before it enables auto-merge. The ruleset no longer requires them, so the registry refresh PR is merged by hand.
 

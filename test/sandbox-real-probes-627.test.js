@@ -145,6 +145,8 @@ function runChild(env, fx) {
   return JSON.parse(res.stdout);
 }
 
+const posixQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+
 test(
   '#627: a fake binary in the sandbox is detected, verified, diagnosed off PATH, fixed and cleaned up',
   { skip: IS_WIN && 'PATH fixes edit the Windows registry, which no sandbox confines', timeout: 90_000 },
@@ -178,7 +180,8 @@ test(
     assert.equal(out.fix.ruffInPath, true);
     assert.deepEqual(out.fix.remaining, []);
     const profile = fs.readFileSync(path.join(home, '.bashrc'), 'utf8');
-    assert.match(profile, new RegExp(`export PATH='${offPathDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}':"\\$PATH"`));
+    assert.match(profile, new RegExp(`export PATH=${posixQuote(offPathDir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:"\\$PATH"`));
+    assert.equal(profile.split(posixQuote(offPathDir)).length - 1, 1, 'the second PATH fix did not append the directory again');
 
     assert.equal(out.direct.status, 'applied', 'a second PATH fix for the same directory is a no-op');
     assert.equal(out.escape.status, 'failed');

@@ -270,16 +270,22 @@ function extractHookLocalScriptPath(rawCommand, { homeDir, baseDir, workDir, sco
 
   if (!candidate) return null;
   let expanded = candidate.trim();
+  // Decide what is unresolved from the command text alone. The home and project paths that replace
+  // `~`, `$HOME` and `$CLAUDE_PROJECT_DIR` may hold `$`, `%` or quotes (#652), so they are never rescanned.
+  let unresolvedScan = expanded;
+  if (workDir) unresolvedScan = unresolvedScan.replace(/\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR\b/g, '');
+  if (homeDir) unresolvedScan = unresolvedScan.replace(/\$\{HOME\}|\$HOME\b/g, '');
+  if (/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%|\$\(/.test(unresolvedScan)) return null;
+  // Function replacers: a string replacement would read `$&` or `$'` inside the path as a pattern.
+  if (workDir) {
+    expanded = expanded.replace(/\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR\b/g, () => workDir);
+  }
+  if (homeDir) {
+    expanded = expanded.replace(/\$\{HOME\}|\$HOME\b/g, () => homeDir);
+  }
   if (/^~[\\/]/.test(expanded) && homeDir) {
     expanded = path.join(homeDir, expanded.slice(2));
   }
-  if (workDir) {
-    expanded = expanded.replace(/\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR\b/g, workDir);
-  }
-  if (homeDir) {
-    expanded = expanded.replace(/\$\{HOME\}|\$HOME\b/g, homeDir);
-  }
-  if (/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%|\$\(/.test(expanded)) return null;
   if (isRemoteOrWslUncPathLocal(expanded)) return null;
 
   const isAbs = path.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded);

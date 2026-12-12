@@ -155,9 +155,38 @@ jobs:
       - name: Run live mutating E2E (sandbox)
         run: npm run test:e2e:live -- --sandbox --live-mutate
 
+  # Hard pre-publish gate (#652). Packs and installs the release candidate with every user-facing
+  # channel, in a home with spaces and Unicode. Builds the Windows hm.exe and checks command forwarding.
+  prepublish-e2e:
+    name: Pre-publish installer E2E (${{ matrix.os }})
+    needs: [advisory-gate]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout exact event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version: '26'
+
+      - name: Run pre-publish E2E
+        run: npm run test:prepublish
+
   release:
     name: Validate, pack, GitHub Release & npm publish
-    needs: [advisory-gate, build-windows-launchers, live-e2e]
+    needs: [advisory-gate, build-windows-launchers, live-e2e, prepublish-e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write

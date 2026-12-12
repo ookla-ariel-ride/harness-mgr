@@ -478,11 +478,65 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Hostile paths and locales (#652): spaces, Unicode and shell metacharacters in HOME, Turkish locale,
+  # a non-whole-hour timezone, and a Windows path past MAX_PATH.
+  hostile-env:
+    name: Hostile env (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu
+            os: ubuntu-latest
+            args: ''
+          - name: macos
+            os: macos-latest
+            args: ''
+          - name: windows
+            os: windows-latest
+            args: ''
+          - name: windows long path
+            os: windows-latest
+            args: '--long-path'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Type DWord -Value 1
+          git config --system core.longpaths true
+
+      - name: Run unit tests, CLI matrix, and MCP E2E with a hostile environment
+        shell: bash
+        env:
+          HOSTILE_ARGS: ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+          if [ -n "${HOSTILE_ARGS}" ]; then
+            npm run test:hostile -- "${HOSTILE_ARGS}"
+          else
+            npm run test:hostile
+          fi
+
   # The single required check. A skipped result passes only for main-only jobs on pull_request / merge_group.
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [static-analysis, test, test-windows, test-node20-compat, test-node-lts, full-e2e, chaos-lifecycle]
+    needs: [static-analysis, test, test-windows, test-node20-compat, test-node-lts, full-e2e, chaos-lifecycle, hostile-env]
     runs-on: ubuntu-slim
 
     steps:
@@ -497,6 +551,7 @@ jobs:
           RESULT_TEST_NODE_LTS: ${{ needs.test-node-lts.result }}
           RESULT_FULL_E2E: ${{ needs.full-e2e.result }}
           RESULT_CHAOS_LIFECYCLE: ${{ needs.chaos-lifecycle.result }}
+          RESULT_HOSTILE_ENV: ${{ needs.hostile-env.result }}
         run: |
           set -euo pipefail
           failed=0
@@ -520,4 +575,5 @@ jobs:
           check test-node-lts "${RESULT_TEST_NODE_LTS}" "${compat_skip}"
           check full-e2e "${RESULT_FULL_E2E}" "${compat_skip}"
           check chaos-lifecycle "${RESULT_CHAOS_LIFECYCLE}" 0
+          check hostile-env "${RESULT_HOSTILE_ENV}" 0
           exit "${failed}"

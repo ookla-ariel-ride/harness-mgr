@@ -3064,7 +3064,7 @@ export async function addDirToUserPath(dir, onLine = () => {}, opts = {}) {
         const legSt = fs.fstatSync(legFd);
         if (legSt.isFile() && legSt.size > 0 && legSt.size <= 1024 * 1024) {
           const legText = fs.readFileSync(legFd, 'utf8');
-          if (legText.includes(safeDir)) {
+          if (legText.includes(safeDir) || legText.includes(exportLine)) {
             onLine(`Directory is already referenced in ${legacyFishPath}.`, false);
             const curEnv = process.env.PATH || '';
             if (!curEnv.split(':').includes(safeDir)) {
@@ -3098,7 +3098,7 @@ export async function addDirToUserPath(dir, onLine = () => {}, opts = {}) {
         }
         existing = buf.toString('utf8', 0, offset);
       }
-      if (existing.includes(safeDir)) {
+      if (existing.includes(safeDir) || existing.includes(exportLine)) {
         onLine(`Directory is already referenced in ${profilePath}.`, false);
       } else {
         const prefix = existing && !existing.endsWith('\n') ? '\n' : '';

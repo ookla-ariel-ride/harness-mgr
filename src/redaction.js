@@ -575,6 +575,8 @@ function homeCandidates(homeDir) {
         homes.add(clean);
         homes.add(clean.replace(/\\/g, '/'));
         homes.add(clean.replace(/\//g, '\\'));
+        // Fix hints single-quote paths for POSIX shells, which spells a `'` in the path as `'\''` (#652).
+        if (clean.includes("'")) homes.add(clean.replace(/'/g, "'\\''"));
       }
     }
   }

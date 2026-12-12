@@ -36,7 +36,9 @@ const bundleOf = (targets, journey = [{ id: 'installed', title: 'Installed', key
 });
 const kinds = (res) => new Set(res.diffs.map((d) => d.kind));
 const tmpDir = (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-fleet-test-'));
+  // Windows only writes the output inside the user profile, which a hostile CI profile keeps apart from the temp directory.
+  const parent = process.platform === 'win32' ? os.homedir() : os.tmpdir();
+  const dir = fs.mkdtempSync(path.join(parent, 'hm-fleet-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 };

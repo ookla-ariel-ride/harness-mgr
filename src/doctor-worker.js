@@ -594,6 +594,7 @@ export function mergeDoctorDiagnostics(inMemoryDiag, fsDiag = null) {
     toolchains: Array.isArray(fsRes?.toolchains) ? fsRes.toolchains : [],
     authPresence: fsRes?.authPresence || createEmptyAuthPresence(),
     nativeDoctorTargets,
+    ...((fsRes?.nodeRuntime ?? mem.nodeRuntime) ? { nodeRuntime: fsRes?.nodeRuntime ?? mem.nodeRuntime } : {}),
   };
 }
 
@@ -1134,6 +1135,19 @@ if (
     try {
       const runDoctorDiagnostics = await loadRunDoctorDiagnostics();
       const { [DOCTOR_WORKER_SENTINEL]: _sentinel, ...doctorOpts } = workerData;
+      // #595: a distro Node.js needs its OS package owner; the queries are synchronous, so they run here.
+      if (doctorOpts.nodeRuntime?.manager?.id === 'system' && process.platform !== 'win32') {
+        try {
+          const [{ refineNodeRuntimeOwner, hostProbesAllowed }, { createOsPackageOwnerResolver }] = await Promise.all([
+            import('./node-runtime.js'),
+            import('./utilities.js'),
+          ]);
+          // A sandbox session keeps its fixture-only contract: no dpkg/rpm/pacman/apk queries.
+          if (hostProbesAllowed()) doctorOpts.nodeRuntime = refineNodeRuntimeOwner(doctorOpts.nodeRuntime, { osPkgResolver: createOsPackageOwnerResolver() });
+        } catch {
+          // Keep the unrefined `system` report: Doctor still shows guided distro steps.
+        }
+      }
       const result = runDoctorDiagnostics(doctorOpts);
       parentPort.postMessage({ ok: true, result });
     } catch (err) {

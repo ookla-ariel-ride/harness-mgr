@@ -442,6 +442,8 @@ export async function cmdStatus(ctx, force = false) {
   let desktopInfo;
   let installedUtilities;
   let ecosystem;
+  let nodeRuntime = null;
+  let nodeRuntimeSummary = '';
 
   progress.start(force ? 'Checking installed harnesses and latest versions...' : 'Scanning installed harnesses...');
   try {
@@ -517,12 +519,21 @@ export async function cmdStatus(ctx, force = false) {
       return utils;
     });
     const ecosystemBranch = scanEcosystemAsync({ signal: scanController.signal });
+    // #595: Node.js runtime manager + EOL / Active LTS status (cached, else one bounded fetch).
+    const nodeRuntimeBranch = import('../node-runtime.js')
+      .then(async (m) => {
+        const report = await m.resolveNodeRuntime({ signal: scanController.signal, force: Boolean(force) });
+        nodeRuntimeSummary = m.formatNodeRuntimeSummary(report);
+        return report;
+      })
+      .catch(() => null);
 
-    [hostRes, desktopInfo, installedUtilities, ecosystem] = await Promise.all([
+    [hostRes, desktopInfo, installedUtilities, ecosystem, nodeRuntime] = await Promise.all([
       hostBranch,
       desktopBranch,
       utilitiesBranch,
       ecosystemBranch,
+      nodeRuntimeBranch,
     ]);
     throwIfAborted(signal);
   } catch (err) {
@@ -556,6 +567,7 @@ export async function cmdStatus(ctx, force = false) {
             lsps: ecosystem.lsps?.length || 0,
             hooks: ecosystem.hooks?.length || 0,
           },
+          nodeRuntime,
         },
         null,
         2
@@ -716,6 +728,17 @@ export async function cmdStatus(ctx, force = false) {
       continuationIndent: 4,
       sep: ', ',
       prefix: `${c.bold(`${installedUtilities.length} utility(ies):`)} `,
+    })) {
+      console.log(line);
+    }
+  }
+  if (nodeRuntime && nodeRuntimeSummary) {
+    const nodeColor = nodeRuntime.eol?.isEol || nodeRuntime.eol?.approaching ? c.yellow : nodeRuntime.status === 'outdated' ? c.cyan : c.gray;
+    for (const line of wrapSegments([nodeColor(cleanSingleLine(nodeRuntimeSummary))], cols, {
+      indent: 2,
+      continuationIndent: 4,
+      sep: '  ',
+      prefix: `${c.bold('Node.js:')} `,
     })) {
       console.log(line);
     }

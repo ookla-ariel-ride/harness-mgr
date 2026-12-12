@@ -73,6 +73,7 @@ const EPHEMERAL_CACHE_BASENAMES = new Set([
   'wsl-cache.json',
   'self-update-cache.json',
   'registry-cache.json',
+  'node-lts.json',
 ]);
 const EPHEMERAL_DIR_SEGMENTS = new Set(['registry-cache']);
 

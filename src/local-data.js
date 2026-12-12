@@ -8,7 +8,7 @@ import { clearInMemoryRegistryCache } from './registry.js';
 import { bumpLocalCacheWipeGeneration } from './net.js';
 import { getCacheDir, getConfigDir, getLegacyCacheDir, getLegacyConfigDir, IS_WIN } from './platform.js';
 
-const CACHE_FILES_TO_WIPE = ['version-cache.json', 'self-update-cache.json', 'wsl-cache.json', 'registry-cache.json'];
+const CACHE_FILES_TO_WIPE = ['version-cache.json', 'self-update-cache.json', 'wsl-cache.json', 'registry-cache.json', 'node-lts.json'];
 const CACHE_DIRS_TO_WIPE = ['registry-cache'];
 
 function resolveConfigRoot(explicitDir) {

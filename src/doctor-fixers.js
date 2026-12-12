@@ -28,6 +28,12 @@ import {
   planDuplicateParagraphFix,
   applyDuplicateParagraphFix,
 } from './doctor-fix-dup-paragraph.js';
+import {
+  applyNodeUpgradeFix,
+  isNodeUpgradeAutoFixable,
+  NODE_DOCTOR_KINDS,
+  planNodeUpgradeFix,
+} from './doctor-fix-node.js';
 import { planSkillDrift, applySkillDriftPlans, collectSkillBackupFiles, placeSkillLink } from './skill-drift.js';
 
 export {
@@ -206,6 +212,9 @@ export const FIX_TIER_BY_KIND = Object.freeze({
   duplicate: 'confirm-with-diff',
   'hm-shadowed': 'confirm-with-diff',
   'npm-allow-scripts': 'confirm-with-diff',
+  // Tier 2 when the owning manager can upgrade non-interactively, else manual-guided (getItemFixTier).
+  'node-eol': 'confirm-with-diff',
+  'node-outdated': 'confirm-with-diff',
 
   // Tier 3: manual-guided diagnostics (never blindly mutated)
   'config-syntax': 'manual-guided',
@@ -286,6 +295,9 @@ export function getItemFixTier(item) {
   if (!item || typeof item !== 'object') return FIX_TIERS.MANUAL_GUIDED;
   if (isFixableWinTomlBackslashItem(item)) return FIX_TIERS.CONFIRM_WITH_DIFF;
   if (isDuplicateParagraphItem(item)) return FIX_TIERS.CONFIRM_WITH_DIFF;
+  if (NODE_DOCTOR_KINDS.has(item.kind)) {
+    return isNodeUpgradeAutoFixable(item) ? FIX_TIERS.CONFIRM_WITH_DIFF : FIX_TIERS.MANUAL_GUIDED;
+  }
   if (item.kind === 'path-hygiene' && item.hygieneKind === 'skipped-wsl') {
     return FIX_TIERS.MANUAL_GUIDED;
   }
@@ -429,6 +441,9 @@ export function isItemAutoFixable(item) {
       return true;
     case 'lsp-unwired':
       return Boolean(item.lsp?.id && Array.isArray(item.missingHarnesses) && item.missingHarnesses.length > 0);
+    case 'node-eol':
+    case 'node-outdated':
+      return isNodeUpgradeAutoFixable(item);
     case 'duplicate':
       return Boolean(item.duplicate?.removeAction);
     case 'hm-shadowed': {
@@ -5178,6 +5193,38 @@ async function planInstallFix(item, opts = {}) {
 }
 
 /**
+ * Run one installer step (`{ cmd, args, label }`) with shell: false: through `opts.runCommand` when
+ * injected, else resolved outside the current checkout and streamed.
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function runInstallerStep(act, opts = {}) {
+  const args = Array.isArray(act.args) ? act.args : [];
+  if (typeof opts.runCommand === 'function') {
+    const res = await opts.runCommand(act.cmd, args, { signal: opts.signal, onLine: opts.onLine });
+    return res?.ok ? { ok: true } : { ok: false, error: res?.error || `Installer exited with code ${res?.code ?? 1}` };
+  }
+  const { resolveStandaloneInstallerCommand } = await loadLazyMod('utilities', UTILITIES_MOD_URL);
+  const { runStreamingCommand } = await loadLazyMod('updater', UPDATER_MOD_URL);
+  const resolvedCmd = resolveStandaloneInstallerCommand(act.cmd, {
+    platform: opts.platform,
+    env: opts.env,
+    homeDir: opts.homeDir,
+    cwd: opts.cwd,
+    processCwd: process.cwd(),
+  });
+  if (!resolvedCmd.ok || !resolvedCmd.path) {
+    return { ok: false, error: resolvedCmd.error || `Installer "${act.cmd}" not found on PATH` };
+  }
+  const res = await runStreamingCommand(resolvedCmd.path, args, {
+    onLine: opts.onLine || (() => {}),
+    signal: opts.signal,
+    cwd: resolvedCmd.cwd || undefined,
+    env: resolvedCmd.env || undefined,
+  });
+  return res?.ok ? { ok: true } : { ok: false, error: res?.error || `Installer exited with code ${res?.code ?? 1}` };
+}
+
+/**
  * @feature subprocess
  * @boundary Runs the planned install or repair commands through the injected command runner.
  */
@@ -5196,37 +5243,18 @@ async function applyInstallFix(plan, opts = {}) {
       error: 'Offline mode is active (--offline / HM_OFFLINE=1 / offlineMode); package-manager install fixes are disabled.',
     };
   }
-  const args = Array.isArray(act.args) ? act.args : [];
-  if (typeof opts.runCommand === 'function') {
-    const res = await opts.runCommand(act.cmd, args, { signal: opts.signal, onLine: opts.onLine });
-    if (!res?.ok) {
-      return { ...plan, ok: false, status: 'failed', error: res?.error || `Installer exited with code ${res?.code ?? 1}` };
-    }
-    return { ...plan, ok: true, status: 'applied', message: `Installed via \`${act.label || act.cmd}\`` };
-  }
-
-  const { resolveStandaloneInstallerCommand } = await loadLazyMod('utilities', UTILITIES_MOD_URL);
-  const { runStreamingCommand } = await loadLazyMod('updater', UPDATER_MOD_URL);
-  const resolvedCmd = resolveStandaloneInstallerCommand(act.cmd, {
-    platform: opts.platform,
-    env: opts.env,
-    homeDir: opts.homeDir,
-    cwd: opts.cwd,
-    processCwd: process.cwd(),
-  });
-  if (!resolvedCmd.ok || !resolvedCmd.path) {
-    return { ...plan, ok: false, status: 'failed', error: resolvedCmd.error || `Installer "${act.cmd}" not found on PATH` };
-  }
-  const res = await runStreamingCommand(resolvedCmd.path, args, {
-    onLine: opts.onLine || (() => {}),
-    signal: opts.signal,
-    cwd: resolvedCmd.cwd || undefined,
-    env: resolvedCmd.env || undefined,
-  });
-  if (!res?.ok) {
-    return { ...plan, ok: false, status: 'failed', error: res?.error || `Installer exited with code ${res?.code ?? 1}` };
-  }
+  const res = await runInstallerStep(act, opts);
+  if (!res.ok) return { ...plan, ok: false, status: 'failed', error: res.error };
   return { ...plan, ok: true, status: 'applied', message: `Installed via \`${act.label || act.cmd}\`` };
+}
+
+/** Tier 2 Fixer 4c: manager-aware Node.js upgrade (#595, logic in doctor-fix-node.js). */
+async function applyNodeUpgradeDoctorFix(plan, opts = {}) {
+  const { isOfflineMode } = await loadLazyMod('net', NET_MOD_URL);
+  return applyNodeUpgradeFix(plan, {
+    offline: isOfflineMode({ env: opts.env || process.env, offline: opts.offline }),
+    runStep: (step) => runInstallerStep(step, opts),
+  });
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -8153,6 +8181,9 @@ export async function planDoctorFix(item, opts = {}) {
       return planHmShadowedFix(item, opts);
     case 'npm-allow-scripts':
       return planNpmAllowScriptsFix(item);
+    case 'node-eol':
+    case 'node-outdated':
+      return planNodeUpgradeFix(item);
     default:
       return {
         ok: true,
@@ -8170,7 +8201,7 @@ export async function planDoctorFix(item, opts = {}) {
 // Fixes that run an installer or edit the user PATH (the registry on Windows).
 const HOST_REACHING_FIX_KINDS = new Set([
   'path', 'not-in-path', 'lsp-off-path', 'path-hygiene', 'toolchain', 'lsp-broken', 'repair', 'duplicate',
-  'hm-shadowed', 'npm-allow-scripts',
+  'hm-shadowed', 'npm-allow-scripts', 'node-eol', 'node-outdated',
 ]);
 
 // With confined real probes (#627) these may run: on POSIX a PATH fix only appends to the shell
@@ -8282,6 +8313,9 @@ export async function applyDoctorFix(plan, opts = {}) {
       return executeHmShadowedFix(plan, opts);
     case 'npm-allow-scripts':
       return applyNpmAllowScriptsFix(plan, opts);
+    case 'node-eol':
+    case 'node-outdated':
+      return applyNodeUpgradeDoctorFix(plan, opts);
     default:
       return { ...plan, ok: true, status: 'skipped', message: 'No automated fixer registered' };
   }

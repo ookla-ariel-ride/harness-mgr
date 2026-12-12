@@ -1,5 +1,5 @@
 /** harness-mgr v3.0.0 raises `engines.node` to `>=24.0.0` (#300, #502). */
-const NEXT_MIN_NODE_MAJOR = 24;
+export const NEXT_MIN_NODE_MAJOR = 24;
 
 export const NODE_DEPRECATION_NOTICE =
   'Deprecated: Node.js v20 is EOL and v22 reaches EOL on 2027-04-30; harness-mgr v3.0.0 will require Node.js >= 24.0.0.';

@@ -1187,6 +1187,13 @@ export function createActionMenuController({ state, services, core, actions }) {
           });
         }
       }
+      if ((item.kind === 'node-eol' || item.kind === 'node-outdated') && item.nodeRuntime?.upgrade?.auto) {
+        actions.push({
+          label: `Upgrade Node.js with ${item.nodeRuntime.manager?.label || 'its manager'} (preview + confirm)`,
+          hint: '[f] confirm',
+          run: () => confirmApplyDoctorItemFix(item),
+        });
+      }
       if (item.kind === 'toolchain') {
         actions.push({
           label: `Install ${item.toolchain?.name || 'toolchain'} (preview + confirm)`,

@@ -13,6 +13,7 @@ import {
   resolveLocalPathSafe,
   stripJsoncComments,
 } from './ecosystem/shared.js';
+import { buildNodeUpgradeGuidance } from './doctor-fix-node.js';
 
 /**
  * The 10 canonical Tier 3 (manual-guided) Doctor diagnostic kinds standardized in #280.
@@ -585,6 +586,12 @@ export function buildTier3RemediationSteps(item, opts = {}) {
         'Update any global link or PATH shims pointing to the old cloud-synced checkout.',
         'Re-run `hm doctor` to verify the warning is cleared.',
       ];
+      break;
+    }
+
+    case 'node-eol':
+    case 'node-outdated': {
+      steps = buildNodeUpgradeGuidance(item);
       break;
     }
 

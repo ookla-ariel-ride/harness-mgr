@@ -2233,7 +2233,7 @@ function buildConfirmClearDataView(sm, dims) {
   const sel = sm.confirmSelected === 0 ? 0 : 1; // 0 = Clear, 1 = Cancel
 
   const impactText =
-    'Deletes local caches (version-cache, inventory-cache, registry-cache, self-update-cache, wsl-cache) and activity.jsonl. Keeps config.json, custom themes, and backups.';
+    'Deletes local caches (version-cache, inventory-cache, registry-cache, self-update-cache, wsl-cache, node-lts) and activity.jsonl. Keeps config.json, custom themes, and backups.';
 
   const content = [
     '',

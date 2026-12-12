@@ -486,6 +486,7 @@ export const CORE_TYPE_NAMES = Object.freeze([
  * @property {Array<Record<string, any>>} toolchains
  * @property {Record<string, any>} authPresence
  * @property {Array<Record<string, any>>} nativeDoctorTargets
+ * @property {Record<string, any>} [nodeRuntime] - Node.js runtime report (manager, EOL, Active LTS) when the caller resolved one (#595).
  */
 
 /**

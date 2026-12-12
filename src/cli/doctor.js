@@ -32,6 +32,7 @@ import { createCliProgress } from './progress.js';
 import { isQuietMode } from './plain.js';
 import { runDedupeRemovalPlan } from '../updater.js';
 import { isRemoteOrWslUncPath, resolveLocalPathSafe } from '../ecosystem/shared.js';
+import { formatNodeRuntimeSummary } from '../node-runtime.js';
 import {
   FIXABLE_DOCTOR_KINDS,
   FIX_TIERS,
@@ -308,6 +309,14 @@ export async function cmdDoctor(rawCtx) {
   let ecosystem = null;
   let diagnostics;
 
+  // #595: the Node.js runtime report (cached Active LTS, else one bounded fetch) resolves alongside the scan.
+  // `--fix --dry-run` stays zero-write, so it never refreshes the LTS cache.
+  const nodeRuntimePromise = isNativeDoctorMode
+    ? Promise.resolve(null)
+    : import('../node-runtime.js')
+        .then((m) => m.resolveNodeRuntime({ signal, skipCacheWrite: Boolean(isFixMode && hasDryRunFlag) }))
+        .catch(() => null);
+
   progress.start('Scanning harnesses for doctor...');
   try {
     const [
@@ -380,6 +389,7 @@ export async function cmdDoctor(rawCtx) {
         desktopInfo,
         detectDesktopApps,
         cwd: targetCwd || process.cwd(),
+        nodeRuntime: await nodeRuntimePromise,
       });
       if (dryRunRegistry) {
         diagnostics._dryRunRegistry = dryRunRegistry;
@@ -571,6 +581,16 @@ export async function cmdDoctor(rawCtx) {
         // JSON output is captured into diagnostics: it names lifecycle events only. Command bodies can
         // carry secrets, so they stay in the local approval preview.
         ...(item.npmAllowScripts ? { npmAllowScripts: projectNpmAllowScriptsForJson(item.npmAllowScripts) } : {}),
+        ...(item.nodeRuntime
+          ? {
+              nodeUpgrade: {
+                managerId: item.nodeRuntime.manager?.id ?? null,
+                auto: Boolean(item.nodeRuntime.upgrade?.auto),
+                commands: [...(item.nodeRuntime.upgrade?.commands || [])],
+                reinstallCommand: item.nodeRuntime.reinstall?.command || null,
+              },
+            }
+          : {}),
       };
     });
     const projectHmInstallEntry = (entry) =>
@@ -711,6 +731,7 @@ export async function cmdDoctor(rawCtx) {
           toolchains: diagnostics.toolchains,
           authPresence,
           nativeDoctorTargets,
+          nodeRuntime: diagnostics.nodeRuntime ?? null,
           ...(diagnostics.projectManifest
             ? {
                 projectManifest: {
@@ -1476,6 +1497,27 @@ export async function cmdDoctor(rawCtx) {
     }
   }
 
+  // Node.js EOL / behind Active LTS with the owning manager's upgrade path (#595)
+  for (const it of (diagnostics.items || []).filter((x) => x.kind === 'node-eol' || x.kind === 'node-outdated')) {
+    if (it.severity !== 'info') issueCount++;
+    const rt = it.nodeRuntime || {};
+    logWrapped(cleanSingleLine(it.title), {
+      indent: 2,
+      continuationIndent: detailIndent,
+      prefix: `${c.bold(it.severity === 'info' ? c.cyan('[NODE]') : c.yellow('[NODE]'))} `,
+    });
+    logWrapped(`${cleanSingleLine(rt.manager?.label || 'unknown')}${rt.lts?.activeVersion ? ` · Active LTS v${cleanSingleLine(rt.lts.activeVersion)}` : ''}`, { prefix: 'Manager: ' });
+    for (const cmd of rt.upgrade?.commands || []) logWrapped(c.cyan(asciiVerbatim(cleanSingleLine(cmd))), { prefix: 'Upgrade: ' });
+    for (const note of rt.upgrade?.notes || []) logWrapped(cleanSingleLine(note), { prefix: 'Note:    ', style: c.gray });
+    if (rt.reinstall?.notice) logWrapped(asciiVerbatim(cleanSingleLine(rt.reinstall.notice)), { prefix: 'Globals: ', style: c.yellow });
+    logPath('Binary:', it.path);
+    logWrapped(
+      rt.upgrade?.auto ? `Run hm doctor --fix ${it.kind} (or press [f] in Doctor tab)` : 'Run the upgrade commands above in your shell',
+      { prefix: 'Resolve: ' }
+    );
+    console.log('');
+  }
+
   // Opt-in live probes: [LIVE MCP] & [LIVE AUTH] (only rendered when --live was passed)
   if (diagnostics.liveProbes?.enabled) {
     const liveMcps = Array.isArray(diagnostics.liveProbes.mcpServers) ? diagnostics.liveProbes.mcpServers : [];
@@ -1675,6 +1717,9 @@ export async function cmdDoctor(rawCtx) {
     return t.available ? c.green(`${safeTool}:ok`) : t.essential ? c.yellow(`${safeTool}:missing`) : c.gray(`${safeTool}:missing`);
   });
   logEnvRow('Toolchains:', [`${readyTools}/${toolchains.length} ready`, ...toolBadges], '  ');
+  if (diagnostics.nodeRuntime) {
+    logEnvRow('Node.js:', [cleanSingleLine(formatNodeRuntimeSummary(diagnostics.nodeRuntime))], '  ');
+  }
 
   // Strictly boolean auth presence (NEVER print auth values!)
   const auth = diagnostics.authPresence || { envVars: [], harnesses: [] };

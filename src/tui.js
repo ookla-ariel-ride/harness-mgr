@@ -2019,12 +2019,19 @@ export async function runTui(opts = {}) {
     if (exited || signal?.aborted || !refreshTracker.isCurrent(reqId)) return;
     const runner = await ensureDoctorRunner();
     if (exited || signal?.aborted || !refreshTracker.isCurrent(reqId)) return;
+    // #595: Node.js EOL / Active LTS findings (cached LTS metadata, else one bounded fetch). The
+    // synchronous distro package-owner queries run in the Doctor worker, never on the render thread.
+    const nodeRuntime = await import('./node-runtime.js')
+      .then((m) => m.resolveNodeRuntime({ signal, env, osPkgResolver: null }))
+      .catch(() => null);
+    if (exited || signal?.aborted || !refreshTracker.isCurrent(reqId)) return;
     const { stale, diagnostics } = await runner.run({
       harnesses: state.harnesses,
       artifacts: state.artifacts,
       ecosystem: state.ecosystem,
       desktopInfo: state.desktopInfo,
       detectDesktopApps: state.detectDesktopApps,
+      nodeRuntime,
       signal,
     });
     if (stale || !diagnostics || exited || signal?.aborted || !refreshTracker.isCurrent(reqId)) return;

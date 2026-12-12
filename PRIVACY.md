@@ -20,6 +20,7 @@ Metadata, version, release-note, Discover catalog, and self-update lookups flow 
 | `pypi.org` | `hm status`, `hm check`, `hm refresh`, `hm changelog`, TUI refresh | Read latest PyPI versions and release summaries for Python harnesses |
 | `api.github.com` | `hm status`, `hm check`, `hm refresh`, `hm changelog`, `hm update`, TUI refresh | Read latest GitHub releases, release notes, and repository star counts |
 | `github.com` | Fallback when `api.github.com` returns 403/429; or only on explicit user action (`hm bug-report --open` / `--gh`, `hm update --apply`) | Unauthenticated `HEAD`/`GET` redirect check on `/releases/latest`, or user-initiated issue/update actions |
+| `nodejs.org` | `hm doctor`, `hm status`, TUI Doctor refresh when no successful lookup is cached from the last 24 h (`node-lts.json`); `hm check` and `hm status --fresh` always refresh it; skipped by `--offline` | Read the Node.js release index (`/dist/index.json`) to find the Active LTS version and report EOL or outdated Node.js |
 | `raw.githubusercontent.com` | `hm registry update`, `hm refresh`, `hm discover --update`, TUI Discover refresh | Fetch the signed-off default Discover catalog (`catalog/registry.json`) |
 | Custom `registryUrl` (optional) | Only if you set `hm config registry <https://...>` | Fetch your custom Discover catalog JSON (HTTPS-only, 512 KiB cap) |
 | Configured HTTP/SSE MCP URLs (optional) | Only when you explicitly run `hm doctor --live` | Perform opt-in MCP `initialize` and `tools/list` health probes |
@@ -58,7 +59,7 @@ HM_DEBUG_NET=1 hm check            # Same live network trace via environment var
 
 ## Local Files Written
 
-`hm`-owned JSON config, cache, and state files (`config.json`, `inventory-cache.json`, `version-cache.json`, `self-update-cache.json`, `wsl-cache.json`, `registry-cache/`, `dotfiles-state.json`) are written atomically (`O_CREAT|O_EXCL` temp file + rename) with `0600` file permissions; missing parent directories inherit the process umask, while sensitive subdirectories such as `backups/` explicitly set `0700`. `activity.jsonl` appends directly with `0600` on normal writes and uses atomic temp-file replacement during log rotation:
+`hm`-owned JSON config, cache, and state files (`config.json`, `inventory-cache.json`, `version-cache.json`, `self-update-cache.json`, `wsl-cache.json`, `node-lts.json`, `registry-cache/`, `dotfiles-state.json`) are written atomically (`O_CREAT|O_EXCL` temp file + rename) with `0600` file permissions; missing parent directories inherit the process umask, while sensitive subdirectories such as `backups/` explicitly set `0700`. `activity.jsonl` appends directly with `0600` on normal writes and uses atomic temp-file replacement during log rotation:
 
 - **Config directory** (`${XDG_CONFIG_HOME:-~/.config}/harness-mgr` on Linux, macOS, and WSL; `%LOCALAPPDATA%\harness-mgr` on Windows; overridden by `HM_CONFIG_DIR`):
   - `config.json` — saved preferences, pinned versions, ignored harnesses, and optional random Environment GUID
@@ -67,8 +68,9 @@ HM_DEBUG_NET=1 hm check            # Same live network trace via environment var
   - `themes/` — user-created custom TUI themes
   - `backups/` (or `HM_BACKUP_DIR`) — local content-addressable config backups taken before destructive fixes (excludes known auth/credential files; accepted config files are stored verbatim)
   - `dotfiles-state.json` — link tracking for `hm dotfiles`
-- **Cache directory** (`${XDG_CACHE_HOME:-~/.cache}/harness-mgr` on Linux, macOS, and WSL; `%LOCALAPPDATA%\harness-mgr` on Windows; `HM_CONFIG_DIR` redirects `version-cache.json` to the config override while keeping `self-update-cache.json`, `wsl-cache.json`, and `registry-cache/` in the cache root):
+- **Cache directory** (`${XDG_CACHE_HOME:-~/.cache}/harness-mgr` on Linux, macOS, and WSL; `%LOCALAPPDATA%\harness-mgr` on Windows; `HM_CONFIG_DIR` redirects `version-cache.json` to the config override while keeping `self-update-cache.json`, `wsl-cache.json`, `node-lts.json`, and `registry-cache/` in the cache root):
   - `version-cache.json`, `self-update-cache.json`, `wsl-cache.json`, `registry-cache/`
+  - `node-lts.json` — the Node.js Active LTS version and the newest release per major, read from `https://nodejs.org/dist/index.json`
 
 ---
 

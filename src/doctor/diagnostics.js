@@ -30,6 +30,7 @@ import { checkPathAndToolchains } from './toolchains.js';
 import { checkHmInstallHygiene } from './installs.js';
 import { checkAuthPresence } from './auth.js';
 import { buildDuplicateParagraphFinding } from './duplicate-paragraph.js';
+import { collectNodeRuntimeItems } from './node-runtime.js';
 
 const SEVERITY_RANK = { error: 0, warn: 1, info: 2 };
 
@@ -205,6 +206,7 @@ export function runDoctorDiagnostics({
   lstatSync,
   configFiles,
   pinnedSkillOverrides,
+  nodeRuntime = null,
 } = {}) {
   const items = [];
   const isDefaultHomeDir = homeDir === undefined;
@@ -653,6 +655,10 @@ export function runDoctorDiagnostics({
   });
   items.push(...hmInstall.items);
 
+  // 5c. Node.js EOL / behind Active LTS with a manager-aware upgrade (#595). The caller resolves the
+  // runtime report (cached LTS metadata, optional fetch), so this stays network-free.
+  items.push(...collectNodeRuntimeItems(nodeRuntime, { harnesses, hmInstallType: hmInstall.active?.installType ?? null }));
+
   // 6. Zero-leak auth presence, override conflicts & provider env overrides
   const authPresence = checkAuthPresence(harnesses, ecosystem, { env, homeDir: effectiveHomeDir });
   items.push(...authPresence.items);
@@ -722,6 +728,7 @@ export function runDoctorDiagnostics({
     toolchains: pathAndTools.toolchains,
     authPresence,
     nativeDoctorTargets,
+    ...(nodeRuntime && typeof nodeRuntime === 'object' ? { nodeRuntime } : {}),
     ...(projectManifest ? { projectManifest } : {}),
   };
 }

@@ -1563,7 +1563,7 @@ export async function cmdConfig(ctx) {
   if (key === 'purge') {
     const CONFIG_OWNED_FILES = ['config.json', 'inventory-cache.json', ACTIVITY_LOG_FILENAME, `${ACTIVITY_LOG_FILENAME}.lock`];
     const CONFIG_OWNED_DIRS = ['themes'];
-    const CACHE_OWNED_FILES = ['version-cache.json', 'self-update-cache.json', 'wsl-cache.json', 'registry-cache.json'];
+    const CACHE_OWNED_FILES = ['version-cache.json', 'self-update-cache.json', 'wsl-cache.json', 'registry-cache.json', 'node-lts.json'];
     const CACHE_OWNED_DIRS = ['registry-cache'];
 
     const planByKey = new Map();

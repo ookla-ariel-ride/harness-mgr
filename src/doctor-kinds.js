@@ -51,6 +51,8 @@ export const DOCTOR_KIND_META = Object.freeze({
   'hm-cloud-git': Object.freeze({ rank: 24, category: 'installs' }),
   'path-hygiene': Object.freeze({ rank: 25, category: 'path-cache' }),
   toolchain: Object.freeze({ rank: 26, category: 'path-cache' }),
+  'node-eol': Object.freeze({ rank: 26, category: 'path-cache' }),
+  'node-outdated': Object.freeze({ rank: 26, category: 'path-cache' }),
   'skill-override': Object.freeze({ rank: 27, category: 'ecosystem' }),
   'auth-conflict': Object.freeze({ rank: 28, category: 'config' }),
   'live-auth-conflict': Object.freeze({ rank: 28, category: 'config' }),

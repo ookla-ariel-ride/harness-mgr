@@ -360,6 +360,9 @@ function doctorKindBadge(item) {
       return sev === 'warn'
         ? theme.warn(`${icons.pathOff} PATH`)
         : theme.info(`${icons.avail} PATH`);
+    case 'node-eol':
+    case 'node-outdated':
+      return sev === 'warn' ? theme.warn(`${icons.warn} node`) : theme.info(`${icons.avail} node`);
     case 'toolchain':
       return sev === 'warn'
         ? theme.warn(`${icons.warn} tool`)
@@ -533,7 +536,11 @@ export function buildDoctorMasterPanel(state, width, height, hitMap = null, opts
     innerW >= 62
       ? `${theme.keyCap('B')} ${theme.muted('doctors')} ${theme.keyCap('c')} ${theme.muted('report')}`
       : '';
-  const sumLeft = ` ${errChip}  ${warnChip}${toolPart}`;
+  // #595: the Node.js runtime shows even when it is healthy (no finding).
+  const rt = state?.doctorDiagnostics?.nodeRuntime;
+  const nodeTone = rt?.eol?.isEol || rt?.eol?.approaching ? theme.warn : rt?.status === 'outdated' ? theme.info : theme.subtle;
+  const nodePart = rt?.version ? `  ${nodeTone(`node v${sanitizeText(rt.version)} · ${sanitizeText(rt.manager?.label || 'unknown')}`)}` : '';
+  const sumLeft = ` ${errChip}  ${warnChip}${toolPart}${nodePart}`;
   if (rightActions && visibleLength(sumLeft) + visibleLength(rightActions) + 2 <= innerW) {
     const gap = Math.max(1, innerW - visibleLength(sumLeft) - visibleLength(rightActions) - 1);
     content.push(sumLeft + ' '.repeat(gap) + rightActions + ' ');
@@ -1141,6 +1148,19 @@ export function buildDoctorInspectorPanel(state, selectedItem, width, height, hi
     if (item.hygieneKind === 'dead' || item.hygieneKind === 'duplicates') {
       actionRows.push(`${theme.keyCap('f')} ${theme.ok('clean User PATH')}`);
     }
+  } else if (kind === 'node-eol' || kind === 'node-outdated') {
+    const rt = item.nodeRuntime || {};
+    const color = item.severity === 'info' ? theme.info : theme.warn;
+    const what = rt.eol?.isEol ? 'end-of-life' : kind === 'node-eol' ? 'approaching end-of-life' : 'behind Active LTS';
+    content.push(` ${c.bold(color(`Node.js v${sanitizeText(rt.version || '?')}`))} ${theme.muted(`· ${what}`)}`);
+    content.push(sep);
+    content.push(kvRow('Manager', theme.accent2(sanitizeText(rt.manager?.label || 'unknown')), innerW));
+    if (rt.lts?.activeVersion) content.push(kvRow('Active LTS', theme.ok(`v${sanitizeText(rt.lts.activeVersion)}`), innerW));
+    if (rt.eol?.date) content.push(kvRow('EOL', theme.subtle(sanitizeText(rt.eol.date)), innerW));
+    for (const cmd of rt.upgrade?.commands || []) content.push(kvRow('Upgrade', theme.accent2(sanitizeText(cmd)), innerW));
+    content.push('');
+    pushWrapped(content, item.detail, innerW, theme.subtle);
+    if (rt.upgrade?.auto) actionRows.push(`${theme.keyCap('f')} ${theme.accent2('upgrade')}`);
   } else if (kind === 'toolchain') {
     const tool = item.toolchain || {};
     content.push(` ${c.bold(theme.warn(sanitizeText(tool.name || item.title)))} ${theme.muted('· missing runtime')}`);

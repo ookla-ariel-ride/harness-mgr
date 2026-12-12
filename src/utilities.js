@@ -13,6 +13,7 @@ import {
   withCacheWipeLock,
 } from './fs-safe.js';
 import { captureSubprocess, captureSubprocessSync } from './subprocess.js';
+import { detectNodeRuntimeSync } from './node-runtime.js';
 import { getActiveRegistry, loadBundledRegistry, resolveRegistryInstallAction, validateInstallAction } from './registry.js';
 import { formatWorksWith } from './discover.js';
 import { readFileBoundedSingleFd } from './diff.js';
@@ -2471,6 +2472,42 @@ export function buildUtilityScanContext(opts = {}) {
   };
 }
 
+/**
+ * #595: the PATH `node` row shows its owning manager, EOL date and the cached Active LTS
+ * (cache-only: no network, no subprocess). Runs once the row's version is known.
+ */
+function attachNodeUtilityRuntime(row, osPkgResolver, env) {
+  if (!row || row.id !== 'util-node' || !row.installed || !row.version || row.nodeRuntime) return;
+  const rt = describeNodeUtilityRuntime(row.activePath, row.version, osPkgResolver, env);
+  if (!rt) return;
+  row.nodeRuntime = rt;
+  if (rt.activeLts) {
+    row.latestVersion = rt.activeLts;
+    row.outdated = compareSemver(row.version, rt.activeLts) === -1;
+  }
+  if (!row.updateAction && !row.updateGuidance && rt.upgradeCommands.length) {
+    row.updateGuidance = rt.upgradeCommands.join(IS_WIN ? '; ' : ' && ');
+  }
+}
+
+/** Compact Node.js runtime facts for the `util-node` row (cache-only: no network, no subprocess). */
+function describeNodeUtilityRuntime(activePath, version, osPkgResolver, env) {
+  try {
+    const rt = detectNodeRuntimeSync({ execPath: activePath, nodeVersion: version, osPkgResolver, env });
+    if (!rt.version) return null;
+    return {
+      managerId: rt.manager.id,
+      managerLabel: rt.manager.label,
+      status: rt.status,
+      eolDate: rt.eol.date,
+      activeLts: rt.lts.activeVersion,
+      upgradeCommands: [...rt.upgrade.commands],
+    };
+  } catch {
+    return null;
+  }
+}
+
 function scanInstalledUtilitiesWithContext(opts, scanCtx) {
   const registry = opts.registry || getActiveRegistry();
   // `onlyIds` (#266) narrows the scan to the listed utilities: no other binary is resolved or probed.
@@ -2655,6 +2692,7 @@ function scanInstalledUtilitiesWithContext(opts, scanCtx) {
       osPackageName: pkgOwner.osPackageName,
       updateGuidance: updateAction ? null : pkgOwner.updateGuidance,
     });
+    attachNodeUtilityRuntime(results[results.length - 1], osPkgResolver, scanCtx.envObj);
   }
 
   if (newBinaryCacheEntries.length > 0 && !opts.skipCacheWrite) {
@@ -2854,6 +2892,8 @@ export async function scanInstalledUtilitiesAsync(opts = {}) {
     opts.cacheOnly === true ||
     isOfflineMode({ env: opts.env || process.env, offline: opts.offline, configOffline: opts.configOffline })
   ) {
+    // Cached and npm-shim versions are set above: attach the Node.js runtime facts before this early return.
+    for (const row of list) attachNodeUtilityRuntime(row, null, opts.env || process.env);
     return list;
   }
 
@@ -2887,6 +2927,7 @@ export async function scanInstalledUtilitiesAsync(opts = {}) {
   };
 
   await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  for (const row of list) attachNodeUtilityRuntime(row, null, opts.env || process.env);
   if (!signal?.aborted && newBinaryCacheEntries.length > 0 && !opts.skipCacheWrite) {
     withCacheWipeLock(versionCacheDir, () => {
       if (
